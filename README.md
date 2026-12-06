@@ -2,22 +2,20 @@
 
 Flutter tabanlı, çevrimdışı çalışan günlük atölye kayıt uygulaması.
 
-## İlk kurulum
-1. ZIP dosyasını açın.
-2. Proje klasörünü GitHub deposuna yükleyin.
-3. GitHub Actions sekmesinden **Build Atolye Takip APK** iş akışını çalıştırın.
-4. Başarılı çalıştırmanın Artifacts bölümünden `atolye-takip-release-apk` dosyasını indirin.
-5. ZIP içinden `app-release.apk` dosyasını Android cihaza kurun.
-
 ## Özellikler
-- Açık arıza kayıtları (ekipman/başlık, açıklama, konum, oluşturulma tarihi)
-- Bekleyen işler
-- Tamamlanan işler
-- Kişisel notlar
-- SQLite ile cihazda yerel veri saklama
+- Açık arızalar: ekipman bilgisi, açıklama, konum ve oluşturulma tarihi
+- Açıklama zorunluluğu; açık arızalarda konum da zorunludur
+- Ekipman bilgisi 3 karakter veya daha kısaysa kayıt engellenir
+- Bekleyen işler ve tamamlanan işler yalnızca açıklama ile girilir
+- Tamamlanan işler ertesi gün otomatik arşive taşınır; günlük JPG raporunda yalnızca o gün tamamlanan işler görünür
+- Arşiv ekranında eski tamamlanan işler incelenebilir
+- Kişisel notlar JPG raporuna dahil edilmez
 - Kayıt düzenleme, silme ve işi tamamlandı olarak işaretleme
-- Günlük JPG raporu paylaşma
-- Tamamlanan eski işleri arşivleme
+- Günlük JPG raporu paylaşımı
+- SQLite ile cihazda yerel veri saklama
 
-## JPG raporu
-Açık arıza satırında ekipman adı solda kalın; konum ve oluşturulma tarihi sağda küçük gri yazıyla aynı satırda gösterilir. Kişisel notlar günlük rapora dahil edilmez.
+## Kurulum ve APK
+1. ZIP dosyasını açın.
+2. Proje dosyalarını GitHub deposuna yükleyin.
+3. GitHub Actions sekmesinden iş akışını çalıştırın.
+4. Başarılı çalıştırmanın Artifacts bölümünden APK dosyasını indirin.
