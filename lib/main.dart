@@ -453,7 +453,6 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
       ),
-      constraints: const BoxConstraints(minWidth: 900, maxWidth: 900),
       pixelRatio: 2,
     );
     final dir = await getTemporaryDirectory();
@@ -773,57 +772,148 @@ class _ReportSection extends StatelessWidget {
   final IconData icon;
   final List<WorkItem> records;
   final bool compact;
-  const _ReportSection({required this.title, required this.color, required this.icon, required this.records, required this.compact});
+
+  const _ReportSection({
+    required this.title,
+    required this.color,
+    required this.icon,
+    required this.records,
+    required this.compact,
+  });
 
   @override
   Widget build(BuildContext context) {
     final headingSize = compact ? 17.0 : 20.0;
     final bodySize = compact ? 15.0 : 17.0;
+
     return Container(
       width: double.infinity,
       padding: EdgeInsets.fromLTRB(14, compact ? 9 : 13, 14, compact ? 8 : 12),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withValues(alpha: .22), width: 1)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Icon(icon, color: color, size: compact ? 21 : 24),
-          const SizedBox(width: 8),
-          Expanded(child: Text(title, style: TextStyle(color: color, fontSize: headingSize, fontWeight: FontWeight.w800))),
-          Text('${records.length}', style: TextStyle(color: color, fontSize: headingSize + 2, fontWeight: FontWeight.w900)),
-        ]),
-        Divider(height: compact ? 12 : 17, thickness: 1),
-        if (records.isEmpty)
-          Text('Kayıt yok', style: TextStyle(fontSize: bodySize - 1, color: Colors.black45))
-        else
-          ...records.map((r) => Padding(
-            padding: EdgeInsets.symmetric(vertical: compact ? 3 : 5),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Padding(padding: const EdgeInsets.only(top: 5, right: 8),
-                child: Container(width: 5, height: 5, decoration: const BoxDecoration(color: Color(0xFF777777), shape: BoxShape.circle))),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              if (r.type == RecordType.fault)
-                Row(children: [
-                  Expanded(flex: 5, child: Text(r.title, maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: bodySize + 1, fontWeight: FontWeight.w800, color: const Color(0xFF202124)))),
-                  const SizedBox(width: 8),
-                  Expanded(flex: 5, child: Text.rich(
-                    TextSpan(children: [
-                      TextSpan(text: '${r.location}  ·  ${DateFormat('dd.MM.yyyy').format(r.createdAt)}  ·  ', style: TextStyle(fontSize: compact ? 10 : 11, color: const Color(0xFF858585))),
-                      TextSpan(text: r.crestStatus, style: TextStyle(fontSize: compact ? 10 : 11, color: r.crestStatus == 'Crest Var' ? const Color(0xFF278365).withValues(alpha: .78) : const Color(0xFFC94C4C).withValues(alpha: .78), fontWeight: FontWeight.w700)),
-                    ]), maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, textAlign: TextAlign.right)),
-                ])
-              else ...[
-                if (r.type == RecordType.completed && r.title.isNotEmpty && r.title != 'Tamamlanan İş')
-                  Padding(padding: const EdgeInsets.only(bottom: 2), child: Text('${r.title} Arızası', style: TextStyle(fontSize: bodySize, fontWeight: FontWeight.w800, color: const Color(0xFF30343A)))),
-                Text(r.description, style: TextStyle(fontSize: bodySize - 1, fontWeight: FontWeight.w600, color: const Color(0xFF30343A))),
-              ],
-              if (r.type == RecordType.fault) ...[
-                const SizedBox(height: 2),
-                Text(r.description, style: TextStyle(fontSize: bodySize - 1, color: const Color(0xFF30343A))),
-              ],
-            ])),
-          )),
-      ]),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: color.withValues(alpha: .22), width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, color: color, size: compact ? 21 : 24),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(color: color, fontSize: headingSize, fontWeight: FontWeight.w800),
+                ),
+              ),
+              Text(
+                '${records.length}',
+                style: TextStyle(color: color, fontSize: headingSize + 2, fontWeight: FontWeight.w900),
+              ),
+            ],
+          ),
+          Divider(height: compact ? 12 : 17, thickness: 1),
+          if (records.isEmpty)
+            Text('Kayıt yok', style: TextStyle(fontSize: bodySize - 1, color: Colors.black45))
+          else
+            ...records.map((r) {
+              return Padding(
+                padding: EdgeInsets.symmetric(vertical: compact ? 3 : 5),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 5, right: 8),
+                      child: Container(
+                        width: 5,
+                        height: 5,
+                        decoration: const BoxDecoration(
+                          color: Color(0xFF777777),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (r.type == RecordType.fault)
+                            Row(
+                              children: [
+                                Expanded(
+                                  flex: 5,
+                                  child: Text(
+                                    r.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: bodySize + 1,
+                                      fontWeight: FontWeight.w800,
+                                      color: const Color(0xFF202124),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  flex: 5,
+                                  child: Text.rich(
+                                    TextSpan(
+                                      children: [
+                                        TextSpan(
+                                          text: '${r.location}  ·  ${DateFormat('dd.MM.yyyy').format(r.createdAt)}  ·  ',
+                                          style: TextStyle(fontSize: compact ? 10 : 11, color: const Color(0xFF858585)),
+                                        ),
+                                        TextSpan(
+                                          text: r.crestStatus,
+                                          style: TextStyle(
+                                            fontSize: compact ? 10 : 11,
+                                            color: r.crestStatus == 'Crest Var'
+                                                ? const Color(0xFF278365).withValues(alpha: .78)
+                                                : const Color(0xFFC94C4C).withValues(alpha: .78),
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.right,
+                                  ),
+                                ),
+                              ],
+                            )
+                          else ...[
+                            if (r.type == RecordType.completed && r.title.isNotEmpty && r.title != 'Tamamlanan İş')
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 2),
+                                child: Text(
+                                  '${r.title} Arızası',
+                                  style: TextStyle(fontSize: bodySize, fontWeight: FontWeight.w800, color: const Color(0xFF30343A)),
+                                ),
+                              ),
+                            Text(
+                              r.description,
+                              style: TextStyle(fontSize: bodySize - 1, fontWeight: FontWeight.w600, color: const Color(0xFF30343A)),
+                            ),
+                          ],
+                          if (r.type == RecordType.fault) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              r.description,
+                              style: TextStyle(fontSize: bodySize - 1, color: const Color(0xFF30343A)),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+        ],
+      ),
     );
   }
 }
