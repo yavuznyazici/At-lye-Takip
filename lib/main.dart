@@ -433,35 +433,81 @@ class _HomePageState extends State<HomePage> {
       }
       return false;
     }).toList();
-    // Kayıt sayısı artsa da yazıları küçültme; rapor yüksekliği içerikle birlikte artsın.
-    const compact = false;
+
+    final faults = reportItems.where((e) => e.type == RecordType.fault).toList();
+    final completed = reportItems.where((e) => e.type == RecordType.completed).toList();
+    final pending = reportItems.where((e) => e.type == RecordType.pending).toList();
+
+    // Metinlerin gerçek satır yüksekliğini ölçerek JPG için gereken toplam yüksekliği hesapla.
+    double textHeight(String value, TextStyle style, double maxWidth) {
+      if (value.trim().isEmpty) return style.fontSize! * 1.25;
+      final painter = TextPainter(
+        text: TextSpan(text: value, style: style),
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: maxWidth);
+      return painter.height;
+    }
+
+    const reportWidth = 900.0;
+    const innerTextWidth = 820.0;
+    const faultBodyStyle = TextStyle(fontSize: 16, height: 1.35);
+    const regularBodyStyle = TextStyle(fontSize: 16, height: 1.35, fontWeight: FontWeight.w600);
+    const titleStyle = TextStyle(fontSize: 16, height: 1.3, fontWeight: FontWeight.w800);
+
+    double sectionHeight(List<WorkItem> records, {required bool isFault}) {
+      double height = 62; // Başlık, ayraç ve bölüm iç boşlukları
+      if (records.isEmpty) return height + 24;
+      for (final record in records) {
+        height += 12; // kayıt üst-alt boşluğu
+        if (isFault) {
+          height += 23; // ekipman başlığı ve sağdaki kısa bilgiler
+          height += textHeight(record.description, faultBodyStyle, innerTextWidth) + 3;
+        } else {
+          if (record.type == RecordType.completed &&
+              record.title.isNotEmpty && record.title != 'Tamamlanan İş') {
+            height += textHeight('${record.title} Arızası', titleStyle, innerTextWidth) + 2;
+          }
+          height += textHeight(record.description, regularBodyStyle, innerTextWidth);
+        }
+      }
+      return height;
+    }
+
+    final calculatedHeight = 28 +
+        sectionHeight(faults, isFault: true) +
+        sectionHeight(completed, isFault: false) +
+        sectionHeight(pending, isFault: false) +
+        22; // Bölümler arası dar boşluklar ve rapor tarihi
+    final targetHeight = calculatedHeight.ceilToDouble();
+
     final image = await screenshotController.captureFromWidget(
       Material(
         color: const Color(0xFFF4F7FA),
         child: SizedBox(
-          width: 900,
+          width: reportWidth,
           child: Padding(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 _ReportSection(title: 'AÇIK ARIZALAR', color: const Color(0xFFCF7777),
-                  icon: Icons.warning_amber_rounded, compact: compact, records: reportItems.where((e) => e.type == RecordType.fault).toList()),
-                const SizedBox(height: 12),
+                  icon: Icons.warning_amber_rounded, compact: true, records: faults),
+                const SizedBox(height: 6),
                 _ReportSection(title: 'TAMAMLANAN İŞLER', color: const Color(0xFF278365),
-                  icon: Icons.check_circle_outline, compact: compact, records: reportItems.where((e) => e.type == RecordType.completed).toList()),
-                const SizedBox(height: 12),
+                  icon: Icons.check_circle_outline, compact: true, records: completed),
+                const SizedBox(height: 6),
                 _ReportSection(title: 'BEKLEYEN İŞLER', color: const Color(0xFFB18432),
-                  icon: Icons.pending_actions, compact: compact, records: reportItems.where((e) => e.type == RecordType.pending).toList()),
-                const SizedBox(height: 8),
+                  icon: Icons.pending_actions, compact: true, records: pending),
+                const SizedBox(height: 5),
                 Align(alignment: Alignment.centerRight, child: Text(DateFormat('dd.MM.yyyy').format(DateTime.now()),
-                  style: const TextStyle(fontSize: 13, color: Colors.grey))),
+                  style: const TextStyle(fontSize: 12, color: Colors.grey))),
               ],
             ),
           ),
         ),
       ),
       pixelRatio: 2,
+      targetSize: Size(reportWidth, targetHeight),
     );
     final dir = await getTemporaryDirectory();
     final file = File('${dir.path}/atolye_takip_rapor_${DateFormat('yyyyMMdd_HHmm').format(DateTime.now())}.jpg');
@@ -802,12 +848,12 @@ class _ReportSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final headingSize = compact ? 17.0 : 20.0;
+    final headingSize = compact ? 16.0 : 20.0;
     final bodySize = compact ? 15.0 : 17.0;
 
     return Container(
       width: double.infinity,
-      padding: EdgeInsets.fromLTRB(14, compact ? 9 : 13, 14, compact ? 8 : 12),
+      padding: EdgeInsets.fromLTRB(14, compact ? 7 : 13, 14, compact ? 6 : 12),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
