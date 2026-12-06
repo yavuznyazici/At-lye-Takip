@@ -433,8 +433,8 @@ class _HomePageState extends State<HomePage> {
       }
       return false;
     }).toList();
-    final totalRows = reportItems.length;
-    final compact = totalRows >= 8;
+    // Kayıt sayısı artsa da yazıları küçültme; rapor yüksekliği içerikle birlikte artsın.
+    const compact = false;
     final image = await screenshotController.captureFromWidget(
       Material(
         color: const Color(0xFFF4F7FA),
@@ -461,6 +461,7 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
       ),
+      constraints: const BoxConstraints(minWidth: 900, maxWidth: 900),
       pixelRatio: 2,
     );
     final dir = await getTemporaryDirectory();
@@ -857,11 +858,12 @@ class _ReportSection extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (r.type == RecordType.fault)
+                          if (r.type == RecordType.fault) ...[
                             Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
                                 Expanded(
-                                  flex: 5,
+                                  flex: 4,
                                   child: Text(
                                     r.title,
                                     maxLines: 1,
@@ -875,34 +877,43 @@ class _ReportSection extends StatelessWidget {
                                 ),
                                 const SizedBox(width: 8),
                                 Expanded(
-                                  flex: 5,
-                                  child: Text.rich(
-                                    TextSpan(
-                                      children: [
-                                        TextSpan(
-                                          text: '${r.location}  ·  ${DateFormat('dd.MM.yyyy').format(r.createdAt)}  ·  ',
-                                          style: TextStyle(fontSize: compact ? 10 : 11, color: const Color(0xFF858585)),
+                                  flex: 6,
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.end,
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          r.location,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          textAlign: TextAlign.right,
+                                          style: const TextStyle(fontSize: 10.5, color: Color(0xFF858585)),
                                         ),
-                                        TextSpan(
-                                          text: r.crestStatus,
-                                          style: TextStyle(
-                                            fontSize: compact ? 10 : 11,
-                                            color: r.crestStatus == 'Crest Var'
-                                                ? const Color(0xFF278365).withValues(alpha: .78)
-                                                : const Color(0xFFC94C4C).withValues(alpha: .78),
-                                            fontWeight: FontWeight.w700,
-                                          ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        '· ${DateFormat('dd.MM.yyyy').format(r.createdAt)}',
+                                        maxLines: 1,
+                                        style: const TextStyle(fontSize: 10.5, color: Color(0xFF858585)),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        '· ${r.crestStatus}',
+                                        maxLines: 1,
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          color: r.crestStatus == 'Crest Var'
+                                              ? const Color(0xFF278365)
+                                              : const Color(0xFFC94C4C),
+                                          fontWeight: FontWeight.w800,
                                         ),
-                                      ],
-                                    ),
-                                    maxLines: 1,
-                                    softWrap: false,
-                                    overflow: TextOverflow.ellipsis,
-                                    textAlign: TextAlign.right,
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],
-                            )
+                            ),
+                          ]
                           else ...[
                             if (r.type == RecordType.completed && r.title.isNotEmpty && r.title != 'Tamamlanan İş')
                               Padding(
