@@ -1,3 +1,4 @@
+
 name: Build Atolye Takip APK
 
 on:
@@ -27,6 +28,38 @@ jobs:
       - name: Create Android platform
         run: flutter create --platforms=android --org com.atolyetakip .
 
+      - name: Enable Android core library desugaring
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          path = Path('android/app/build.gradle.kts')
+          text = path.read_text(encoding='utf-8')
+
+          if 'isCoreLibraryDesugaringEnabled' not in text:
+              text, count = re.subn(
+                  r'(compileOptions\s*\{)',
+                  r'\1\n        isCoreLibraryDesugaringEnabled = true',
+                  text,
+                  count=1
+              )
+              if count == 0:
+                  raise SystemExit('compileOptions block not found')
+
+          dependency = 'coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")'
+          if dependency not in text:
+              match = re.search(r'dependencies\s*\{', text)
+              if match:
+                  insert_at = match.end()
+                  text = text[:insert_at] + '\n    ' + dependency + text[insert_at:]
+              else:
+                  text += '\n\ndependencies {\n    ' + dependency + '\n}\n'
+
+          path.write_text(text, encoding='utf-8')
+          print('Core library desugaring enabled.')
+          PY
+
       - name: Configure notifications and app name
         run: |
           python3 - <<'PY'
@@ -36,12 +69,15 @@ jobs:
           manifest = Path('android/app/src/main/AndroidManifest.xml')
           text = manifest.read_text(encoding='utf-8')
           text = re.sub(r'android:label="[^"]*"', 'android:label="Atölye Takip"', text, count=1)
+
           permissions = '''
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
               <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
           '''
+
           if 'android.permission.POST_NOTIFICATIONS' not in text:
               text = text.replace('<application', permissions + '\n    <application', 1)
+
           receivers = '''
               <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
               <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
@@ -53,8 +89,10 @@ jobs:
                   </intent-filter>
               </receiver>
           '''
+
           if 'ScheduledNotificationReceiver' not in text:
               text = text.replace('</application>', receivers + '\n    </application>')
+
           manifest.write_text(text, encoding='utf-8')
           PY
 
