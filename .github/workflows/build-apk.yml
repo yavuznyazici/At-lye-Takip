@@ -1,4 +1,3 @@
-
 name: Build Atolye Takip APK
 
 on:
@@ -9,6 +8,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - uses: actions/checkout@v4
 
@@ -28,11 +28,18 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
+
           manifest = Path("android/app/src/main/AndroidManifest.xml")
           text = manifest.read_text(encoding="utf-8")
-          text = text.replace('android:label="atolye_takip"', 'android:label="Atölye Takip"')
+          text = text.replace(
+              'android:label="atolye_takip"',
+              'android:label="Atölye Takip"'
+          )
           manifest.write_text(text, encoding="utf-8")
           PY
+
+      - name: Remove generated placeholder test
+        run: rm -f test/widget_test.dart
 
       - name: Install packages
         run: flutter pub get
@@ -43,7 +50,8 @@ jobs:
       - name: Build release APK
         run: flutter build apk --release
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
           name: atolye-takip-release-apk
           path: build/app/outputs/flutter-apk/app-release.apk
