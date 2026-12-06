@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:image_picker/image_picker.dart';
 
@@ -443,7 +444,7 @@ class _HomePageState extends State<HomePage> {
       if (value.trim().isEmpty) return style.fontSize! * 1.25;
       final painter = TextPainter(
         text: TextSpan(text: value, style: style),
-        textDirection: TextDirection.ltr,
+        textDirection: ui.TextDirection.ltr,
       )..layout(maxWidth: maxWidth);
       return painter.height;
     }
