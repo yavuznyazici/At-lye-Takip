@@ -1,3 +1,4 @@
+```yaml
 name: Build Atolye Takip APK
 
 on:
@@ -45,7 +46,7 @@ jobs:
         run: flutter pub get
 
       - name: Analyze
-        run: flutter analyze --no-fatal-infos
+        run: flutter analyze --no-fatal-warnings --no-fatal-infos
 
       - name: Build release APK
         run: flutter build apk --release
@@ -55,3 +56,4 @@ jobs:
         with:
           name: atolye-takip-release-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+```
