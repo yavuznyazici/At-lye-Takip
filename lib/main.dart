@@ -3,6 +3,9 @@ import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:timezone/data/latest.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
 import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -10,11 +13,115 @@ import 'package:screenshot/screenshot.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:sqflite/sqflite.dart';
 
+final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppDb.instance.database;
   await AppDb.instance.archiveBeforeToday();
+  await ReminderService.instance.initialize();
   runApp(const AtolyeTakipApp());
+  await ReminderService.instance.scheduleWeekdayReminders();
+}
+
+class ReminderService {
+  ReminderService._();
+  static final ReminderService instance = ReminderService._();
+  final FlutterLocalNotificationsPlugin plugin = FlutterLocalNotificationsPlugin();
+  bool _initialized = false;
+
+  Future<void> initialize() async {
+    if (_initialized) return;
+    tzdata.initializeTimeZones();
+    // Uygulamanın kullanıldığı yerel saat: İstanbul.
+    tz.setLocalLocation(tz.getLocation('Europe/Istanbul'));
+    const settings = InitializationSettings(
+      android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+    );
+    await plugin.initialize(
+      settings,
+      onDidReceiveNotificationResponse: _onNotificationResponse,
+    );
+    final android = plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    await android?.requestNotificationsPermission();
+    _initialized = true;
+  }
+
+  NotificationDetails get _details => const NotificationDetails(
+    android: AndroidNotificationDetails(
+      'atolye_weekday_reminder',
+      'Atölye rapor hatırlatmaları',
+      channelDescription: 'Hafta içi günlük atölye raporu hatırlatması',
+      importance: Importance.high,
+      priority: Priority.high,
+      actions: <AndroidNotificationAction>[
+        AndroidNotificationAction('ok', 'OK', cancelNotification: true),
+        AndroidNotificationAction('snooze', 'Ertele', showsUserInterface: true),
+      ],
+    ),
+  );
+
+  Future<void> scheduleWeekdayReminders() async {
+    if (!_initialized) return;
+    final now = tz.TZDateTime.now(tz.local);
+    for (var weekday = DateTime.monday; weekday <= DateTime.friday; weekday++) {
+      var next = tz.TZDateTime(tz.local, now.year, now.month, now.day, 16);
+      while (next.weekday != weekday || !next.isAfter(now)) {
+        next = next.add(const Duration(days: 1));
+      }
+      await plugin.zonedSchedule(
+        1600 + weekday,
+        'Atölye Raporunu Doldur',
+        'Günlük atölye raporunu doldurmayı unutmayın.',
+        next,
+        _details,
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
+        payload: 'daily_report',
+      );
+    }
+  }
+
+  Future<void> _onNotificationResponse(NotificationResponse response) async {
+    if (response.actionId == 'ok') return;
+    if (response.actionId == 'snooze' || (response.actionId == null && response.payload == 'daily_report')) {
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      final context = appNavigatorKey.currentContext;
+      if (context == null) return;
+      final minutes = await showDialog<int>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Hatırlatmayı ertele'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('Bildirim kaç dakika sonra tekrar gösterilsin?'),
+            const SizedBox(height: 8),
+            for (final minute in [5, 10, 15, 20, 30])
+              ListTile(
+                dense: true,
+                title: Text('$minute dakika'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.pop(dialogContext, minute),
+              ),
+          ]),
+          actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Vazgeç'))],
+        ),
+      );
+      if (minutes != null) await snooze(minutes);
+    }
+  }
+
+  Future<void> snooze(int minutes) async {
+    final when = tz.TZDateTime.now(tz.local).add(Duration(minutes: minutes));
+    await plugin.zonedSchedule(
+      1699,
+      'Atölye Raporunu Doldur',
+      'Erteleme süresi doldu. Günlük atölye raporunu doldurabilirsiniz.',
+      when,
+      _details,
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      payload: 'daily_report',
+    );
+  }
 }
 
 class AtolyeTakipApp extends StatelessWidget {
@@ -23,6 +130,7 @@ class AtolyeTakipApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: appNavigatorKey,
       title: 'Atölye Takip',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
@@ -65,6 +173,7 @@ class WorkItem {
   final String title;
   final String description;
   final String location;
+  final String crestStatus;
   final DateTime createdAt;
   final DateTime? completedAt;
   final bool archived;
@@ -77,6 +186,7 @@ class WorkItem {
     required this.title,
     required this.description,
     this.location = '',
+    this.crestStatus = '',
     required this.createdAt,
     this.completedAt,
     this.archived = false,
@@ -90,6 +200,7 @@ class WorkItem {
     'title': title,
     'description': description,
     'location': location,
+    'crest_status': crestStatus,
     'created_at': createdAt.toIso8601String(),
     'completed_at': completedAt?.toIso8601String(),
     'archived': archived ? 1 : 0,
@@ -103,6 +214,7 @@ class WorkItem {
     title: map['title'] as String,
     description: map['description'] as String,
     location: (map['location'] as String?) ?? '',
+    crestStatus: (map['crest_status'] as String?) ?? '',
     createdAt: DateTime.parse(map['created_at'] as String),
     completedAt: map['completed_at'] == null
         ? null : DateTime.parse(map['completed_at'] as String),
@@ -122,7 +234,7 @@ class AppDb {
     final base = await getDatabasesPath();
     _db = await openDatabase(
       p.join(base, 'atolye_takip.db'),
-      version: 3,
+      version: 4,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE work_items (
@@ -147,6 +259,9 @@ class AppDb {
         }
         if (oldVersion < 3) {
           await db.execute('ALTER TABLE work_items ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0');
+        }
+        if (oldVersion < 4) {
+          await db.execute("ALTER TABLE work_items ADD COLUMN crest_status TEXT NOT NULL DEFAULT ''");
         }
       },
     );
@@ -527,6 +642,7 @@ class _EditPageState extends State<EditPage> {
   late final TextEditingController description;
   late final TextEditingController location;
   late DateTime createdAt;
+  String crestStatus = '';
   String photoPath = '';
   final ImagePicker picker = ImagePicker();
 
@@ -537,6 +653,7 @@ class _EditPageState extends State<EditPage> {
     description = TextEditingController(text: widget.item?.description ?? '');
     location = TextEditingController(text: widget.item?.location ?? '');
     createdAt = widget.item?.createdAt ?? DateTime.now();
+    crestStatus = widget.item?.crestStatus ?? '';
     photoPath = widget.item?.photoPath ?? '';
   }
 
@@ -570,6 +687,7 @@ class _EditPageState extends State<EditPage> {
       title: (widget.type == RecordType.completed ? (widget.item?.title ?? 'Tamamlanan İş') : widget.type == RecordType.pending ? 'Bekleyen İş' : title.text.trim()),
       description: description.text.trim(),
       location: widget.type == RecordType.fault ? location.text.trim() : '',
+      crestStatus: widget.type == RecordType.fault ? crestStatus : '',
       createdAt: createdAt,
       completedAt: widget.type == RecordType.completed ? (widget.item?.completedAt ?? DateTime.now()) : widget.item?.completedAt,
       archived: widget.item?.archived ?? false,
@@ -623,6 +741,23 @@ class _EditPageState extends State<EditPage> {
             const SizedBox(height: 14),
             OutlinedButton.icon(onPressed: chooseDate,
               icon: const Icon(Icons.calendar_today), label: Text('Oluşturulma tarihi: ${DateFormat('dd.MM.yyyy').format(createdAt)}')),
+            const SizedBox(height: 14),
+            const Text('Crest bilgisi', style: TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 6),
+            FormField<String>(
+              initialValue: crestStatus.isEmpty ? null : crestStatus,
+              validator: (value) => (value == null || value.isEmpty) ? 'Crest Var veya Crest Yok seçilmelidir' : null,
+              builder: (field) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                RadioListTile<String>(contentPadding: EdgeInsets.zero, dense: true,
+                  title: const Text('Crest Var'), value: 'Crest Var', groupValue: field.value,
+                  onChanged: (value) { field.didChange(value); setState(() => crestStatus = value ?? ''); }),
+                RadioListTile<String>(contentPadding: EdgeInsets.zero, dense: true,
+                  title: const Text('Crest Yok'), value: 'Crest Yok', groupValue: field.value,
+                  onChanged: (value) { field.didChange(value); setState(() => crestStatus = value ?? ''); }),
+                if (field.hasError) Padding(padding: const EdgeInsets.only(left: 12),
+                  child: Text(field.errorText!, style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12))),
+              ]),
+            ),
           ],
           const SizedBox(height: 24),
           FilledButton.icon(onPressed: save, icon: const Icon(Icons.save_outlined), label: const Text('Kaydet')),
@@ -671,9 +806,11 @@ class _ReportSection extends StatelessWidget {
                   Expanded(flex: 5, child: Text(r.title, maxLines: 1, overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: bodySize + 1, fontWeight: FontWeight.w800, color: const Color(0xFF202124)))),
                   const SizedBox(width: 8),
-                  Expanded(flex: 5, child: Text('${r.location}  ·  ${DateFormat('dd.MM.yyyy').format(r.createdAt)}',
-                    maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, textAlign: TextAlign.right,
-                    style: TextStyle(fontSize: compact ? 11 : 12, color: const Color(0xFF858585)))),
+                  Expanded(flex: 5, child: Text.rich(
+                    TextSpan(children: [
+                      TextSpan(text: '${r.location}  ·  ${DateFormat('dd.MM.yyyy').format(r.createdAt)}  ·  ', style: TextStyle(fontSize: compact ? 10 : 11, color: const Color(0xFF858585))),
+                      TextSpan(text: r.crestStatus, style: TextStyle(fontSize: compact ? 10 : 11, color: r.crestStatus == 'Crest Var' ? const Color(0xFF278365).withValues(alpha: .78) : const Color(0xFFC94C4C).withValues(alpha: .78), fontWeight: FontWeight.w700)),
+                    ]), maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, textAlign: TextAlign.right)),
                 ])
               else ...[
                 if (r.type == RecordType.completed && r.title.isNotEmpty && r.title != 'Tamamlanan İş')
