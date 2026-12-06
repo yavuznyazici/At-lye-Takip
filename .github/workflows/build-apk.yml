@@ -27,6 +27,37 @@ jobs:
       - name: Create Android platform
         run: flutter create --platforms=android --org com.atolyetakip .
 
+      - name: Configure notifications and app name
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          manifest = Path('android/app/src/main/AndroidManifest.xml')
+          text = manifest.read_text(encoding='utf-8')
+          text = re.sub(r'android:label="[^"]*"', 'android:label="Atölye Takip"', text, count=1)
+          permissions = '''
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+          '''
+          if 'android.permission.POST_NOTIFICATIONS' not in text:
+              text = text.replace('<application', permissions + '\n    <application', 1)
+          receivers = '''
+              <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
+              <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
+                  <intent-filter>
+                      <action android:name="android.intent.action.BOOT_COMPLETED" />
+                      <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                      <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                      <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
+                  </intent-filter>
+              </receiver>
+          '''
+          if 'ScheduledNotificationReceiver' not in text:
+              text = text.replace('</application>', receivers + '\n    </application>')
+          manifest.write_text(text, encoding='utf-8')
+          PY
+
       - name: Disable broken Android release lint
         run: |
           cat >> android/build.gradle.kts <<'EOF'
@@ -39,9 +70,6 @@ jobs:
               }
           }
           EOF
-
-      - name: Set app name
-        run: sed -i 's/android:label="[^"]*"/android:label="Atölye Takip"/' android/app/src/main/AndroidManifest.xml
 
       - name: Remove placeholder test
         run: rm -f test/widget_test.dart
