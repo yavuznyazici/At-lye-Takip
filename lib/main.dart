@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:image_picker/image_picker.dart';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
@@ -66,6 +68,8 @@ class WorkItem {
   final DateTime createdAt;
   final DateTime? completedAt;
   final bool archived;
+  final bool deleted;
+  final String photoPath;
 
   const WorkItem({
     this.id,
@@ -76,6 +80,8 @@ class WorkItem {
     required this.createdAt,
     this.completedAt,
     this.archived = false,
+    this.deleted = false,
+    this.photoPath = '',
   });
 
   Map<String, Object?> toMap() => {
@@ -87,6 +93,8 @@ class WorkItem {
     'created_at': createdAt.toIso8601String(),
     'completed_at': completedAt?.toIso8601String(),
     'archived': archived ? 1 : 0,
+    'deleted': deleted ? 1 : 0,
+    'photo_path': photoPath,
   };
 
   factory WorkItem.fromMap(Map<String, Object?> map) => WorkItem(
@@ -99,6 +107,8 @@ class WorkItem {
     completedAt: map['completed_at'] == null
         ? null : DateTime.parse(map['completed_at'] as String),
     archived: (map['archived'] as int? ?? 0) == 1,
+    deleted: (map['deleted'] as int? ?? 0) == 1,
+    photoPath: (map['photo_path'] as String?) ?? '',
   );
 }
 
@@ -112,7 +122,7 @@ class AppDb {
     final base = await getDatabasesPath();
     _db = await openDatabase(
       p.join(base, 'atolye_takip.db'),
-      version: 1,
+      version: 2,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE work_items (
@@ -123,20 +133,28 @@ class AppDb {
             location TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL,
             completed_at TEXT,
-            archived INTEGER NOT NULL DEFAULT 0
+            archived INTEGER NOT NULL DEFAULT 0,
+            deleted INTEGER NOT NULL DEFAULT 0,
+            photo_path TEXT NOT NULL DEFAULT ''
           )
         ''');
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await db.execute('ALTER TABLE work_items ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0');
+          await db.execute("ALTER TABLE work_items ADD COLUMN photo_path TEXT NOT NULL DEFAULT ''");
+        }
       },
     );
     return _db!;
   }
 
-  Future<List<WorkItem>> all({bool archived = false}) async {
+  Future<List<WorkItem>> all({bool archived = false, bool deleted = false}) async {
     final db = await database;
     final rows = await db.query(
       'work_items',
-      where: 'archived = ?',
-      whereArgs: [archived ? 1 : 0],
+      where: 'archived = ? AND deleted = ?',
+      whereArgs: [archived ? 1 : 0, deleted ? 1 : 0],
       orderBy: 'created_at DESC, id DESC',
     );
     return rows.map(WorkItem.fromMap).toList();
@@ -153,6 +171,16 @@ class AppDb {
   }
 
   Future<void> delete(int id) async {
+    final db = await database;
+    await db.update('work_items', {'deleted': 1}, where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<void> restore(int id) async {
+    final db = await database;
+    await db.update('work_items', {'deleted': 0}, where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<void> permanentlyDelete(int id) async {
     final db = await database;
     await db.delete('work_items', where: 'id = ?', whereArgs: [id]);
   }
@@ -283,6 +311,7 @@ class _HomePageState extends State<HomePage> {
       appBar: AppBar(
         title: const Text('Atölye Takip', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
         actions: [
+          IconButton(tooltip: 'Çöp kutusu', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TrashPage())).then((_) => refresh()), icon: const Icon(Icons.delete_outline)),
           TextButton.icon(onPressed: () => Navigator.push(context,
             MaterialPageRoute(builder: (_) => const ArchivePage())).then((_) => refresh()),
             icon: const Icon(Icons.archive_outlined), label: const Text('Arşiv')),
@@ -370,8 +399,8 @@ class _HomeCard extends StatelessWidget {
           Row(children: [
             Icon(icon, color: color, size: 27),
             const SizedBox(width: 10),
-            Expanded(child: Text(title, style: TextStyle(color: color, fontSize: 19, fontWeight: FontWeight.w800))),
-            Text('$count', style: TextStyle(color: color, fontSize: 30, fontWeight: FontWeight.w900)),
+            Expanded(child: Text(title, style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.w800))),
+            Text('$count', style: TextStyle(color: color, fontSize: 24, fontWeight: FontWeight.w900)),
             IconButton(onPressed: onAdd, icon: Icon(Icons.add_circle_outline, color: color)),
           ]),
           const Divider(height: 14),
@@ -417,16 +446,30 @@ class _HomeItemRowState extends State<_HomeItemRow> {
           color: longPressed ? const Color(0xFFFFE7A3) : (pressed ? const Color(0xFFE8EAED) : Colors.transparent),
           borderRadius: BorderRadius.circular(9),
         ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          if (item.type == RecordType.fault || item.type == RecordType.note)
-            Text(item.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF202124))),
-          if (item.type == RecordType.fault || item.type == RecordType.note) const SizedBox(height: 3),
-          Text(item.description, maxLines: 2, overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Color(0xFF30343A))),
-        ]),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(9),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(9), border: Border.all(color: const Color(0xFFD9DEE5))),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (item.type == RecordType.fault)
+              Text(item.title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Color(0xFF202124))),
+            if (item.type == RecordType.completed && item.title.trim().isNotEmpty && item.title != 'Tamamlanan İş')
+              Text('${item.title} Arızası', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Color(0xFF202124))),
+            Text(item.description, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFF30343A))),
+            if (item.type == RecordType.note && item.photoPath.isNotEmpty && File(item.photoPath).existsSync()) ...[
+              const SizedBox(height: 7),
+              GestureDetector(onTap: () => _showPhoto(context, item.photoPath), child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.file(File(item.photoPath), height: 110, width: 150, fit: BoxFit.cover))),
+            ],
+          ]),
+        ),
       ),
     );
   }
+}
+
+
+void _showPhoto(BuildContext context, String path) {
+  showDialog<void>(context: context, builder: (_) => Dialog(backgroundColor: Colors.black, insetPadding: const EdgeInsets.all(12), child: GestureDetector(onTap: () => Navigator.pop(context), child: InteractiveViewer(minScale: 0.5, maxScale: 5, child: Image.file(File(path), fit: BoxFit.contain)))));
 }
 
 class EditPage extends StatefulWidget {
@@ -443,6 +486,8 @@ class _EditPageState extends State<EditPage> {
   late final TextEditingController description;
   late final TextEditingController location;
   late DateTime createdAt;
+  String photoPath = '';
+  final ImagePicker picker = ImagePicker();
 
   @override
   void initState() {
@@ -451,11 +496,23 @@ class _EditPageState extends State<EditPage> {
     description = TextEditingController(text: widget.item?.description ?? '');
     location = TextEditingController(text: widget.item?.location ?? '');
     createdAt = widget.item?.createdAt ?? DateTime.now();
+    photoPath = widget.item?.photoPath ?? '';
   }
 
   @override
   void dispose() {
     title.dispose(); description.dispose(); location.dispose(); super.dispose();
+  }
+
+  Future<void> choosePhoto(ImageSource source) async {
+    final file = await picker.pickImage(source: source, imageQuality: 85, maxWidth: 1800);
+    if (file != null) {
+      final docs = await getApplicationDocumentsDirectory();
+      final folder = Directory(p.join(docs.path, 'note_photos'));
+      if (!await folder.exists()) await folder.create(recursive: true);
+      final saved = await File(file.path).copy(p.join(folder.path, 'note_${DateTime.now().microsecondsSinceEpoch}.jpg'));
+      if (mounted) setState(() => photoPath = saved.path);
+    }
   }
 
   Future<void> chooseDate() async {
@@ -469,12 +526,14 @@ class _EditPageState extends State<EditPage> {
     final item = WorkItem(
       id: widget.item?.id,
       type: widget.type,
-      title: (widget.type == RecordType.completed ? 'Tamamlanan İş' : widget.type == RecordType.pending ? 'Bekleyen İş' : title.text.trim()),
+      title: (widget.type == RecordType.completed ? (widget.item?.title ?? 'Tamamlanan İş') : widget.type == RecordType.pending ? 'Bekleyen İş' : title.text.trim()),
       description: description.text.trim(),
       location: widget.type == RecordType.fault ? location.text.trim() : '',
       createdAt: createdAt,
       completedAt: widget.type == RecordType.completed ? (widget.item?.completedAt ?? DateTime.now()) : widget.item?.completedAt,
       archived: widget.item?.archived ?? false,
+      deleted: widget.item?.deleted ?? false,
+      photoPath: photoPath,
     );
     await AppDb.instance.save(item);
     if (mounted) Navigator.pop(context, true);
@@ -489,8 +548,8 @@ class _EditPageState extends State<EditPage> {
       body: Form(
         key: formKey,
         child: ListView(padding: const EdgeInsets.all(18), children: [
-          if (widget.type == RecordType.fault || isNote) ...[
-            TextFormField(controller: title, decoration: InputDecoration(labelText: isNote ? 'Not başlığı' : 'Ekipman bilgisi'),
+          if (widget.type == RecordType.fault) ...[
+            TextFormField(controller: title, decoration: const InputDecoration(labelText: 'Ekipman bilgisi'),
               onChanged: (_) { if (mounted) setState(() {}); },
               validator: (v) {
                 if (v == null || v.trim().isEmpty) return 'Bu alan zorunludur';
@@ -504,6 +563,18 @@ class _EditPageState extends State<EditPage> {
           TextFormField(controller: description, minLines: 3, maxLines: 6,
             decoration: const InputDecoration(labelText: 'Açıklama'),
             validator: (v) => (v == null || v.trim().isEmpty) ? 'Açıklama boş bırakılamaz' : null),
+          if (isNote) ...[
+            const SizedBox(height: 14),
+            OutlinedButton.icon(onPressed: () => showModalBottomSheet<void>(context: context, builder: (ctx) => SafeArea(child: Wrap(children: [
+              ListTile(leading: const Icon(Icons.photo_camera), title: const Text('Kameradan çek'), onTap: () { Navigator.pop(ctx); choosePhoto(ImageSource.camera); }),
+              ListTile(leading: const Icon(Icons.photo_library), title: const Text('Galeriden seç'), onTap: () { Navigator.pop(ctx); choosePhoto(ImageSource.gallery); }),
+            ]))), icon: const Icon(Icons.add_a_photo_outlined), label: const Text('Fotoğraf ekle')) ,
+            if (photoPath.isNotEmpty && File(photoPath).existsSync()) ...[
+              const SizedBox(height: 8),
+              GestureDetector(onTap: () => _showPhoto(context, photoPath), child: ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.file(File(photoPath), height: 190, fit: BoxFit.cover))),
+              TextButton.icon(onPressed: () => setState(() => photoPath = ''), icon: const Icon(Icons.delete_outline), label: const Text('Fotoğrafı kaldır')),
+            ],
+          ],
           if (isFault) ...[
             const SizedBox(height: 14),
             TextFormField(controller: location, decoration: const InputDecoration(labelText: 'Konum / Park yeri'),
@@ -560,8 +631,11 @@ class _ReportSection extends StatelessWidget {
                     maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, textAlign: TextAlign.right,
                     style: TextStyle(fontSize: compact ? 11 : 12, color: const Color(0xFF858585)))),
                 ])
-              else
-                Text(r.description, style: TextStyle(fontSize: bodySize, fontWeight: FontWeight.w600, color: const Color(0xFF30343A))),
+              else ...[
+                if (r.type == RecordType.completed && r.title.isNotEmpty && r.title != 'Tamamlanan İş')
+                  Padding(padding: const EdgeInsets.only(bottom: 2), child: Text('${r.title} Arızası', style: TextStyle(fontSize: bodySize, fontWeight: FontWeight.w800, color: const Color(0xFF30343A)))),
+                Text(r.description, style: TextStyle(fontSize: bodySize - 1, fontWeight: FontWeight.w600, color: const Color(0xFF30343A))),
+              ],
               if (r.type == RecordType.fault) ...[
                 const SizedBox(height: 2),
                 Text(r.description, style: TextStyle(fontSize: bodySize - 1, color: const Color(0xFF30343A))),
@@ -588,14 +662,57 @@ class _ArchivePageState extends State<ArchivePage> {
     if (mounted) setState(() => archived = list);
   }
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Arşiv')),
-    body: ListView(padding: const EdgeInsets.all(16), children: [
-      ...archived.map((item) => Card(child: ListTile(
-        title: Text(item.description, style: const TextStyle(fontWeight: FontWeight.bold)),
-        subtitle: Text('Tamamlanma: ${DateFormat('dd.MM.yyyy').format(item.completedAt ?? item.createdAt)}'),
-      ))),
-      if (archived.isEmpty) const Center(child: Padding(padding: EdgeInsets.all(30), child: Text('Arşiv boş'))),
-    ]),
-  );
+  Widget build(BuildContext context) {
+    final grouped = <String, List<WorkItem>>{};
+    for (final item in archived) {
+      final date = item.completedAt ?? item.createdAt;
+      final key = DateFormat('yyyy-MM-dd').format(date);
+      grouped.putIfAbsent(key, () => []).add(item);
+    }
+    final keys = grouped.keys.toList()..sort((a,b) => b.compareTo(a));
+    return Scaffold(appBar: AppBar(title: const Text('Arşiv')), body: archived.isEmpty
+      ? const Center(child: Text('Arşiv boş'))
+      : ListView(padding: const EdgeInsets.all(12), children: [
+          for (final key in keys) Card(color: Colors.white, child: ExpansionTile(
+            leading: const Icon(Icons.calendar_month, color: Color(0xFF8B6A2D)),
+            title: Text(DateFormat('dd.MM.yyyy').format(DateTime.parse(key)), style: const TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text('${grouped[key]!.length} tamamlanan kayıt'),
+            children: [
+              Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 10), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('Günlük rapor özeti', style: TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF278365))),
+                const Divider(),
+                for (final item in grouped[key]!) Container(width: double.infinity, margin: const EdgeInsets.only(bottom: 8), padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFF7F8FA), border: Border.all(color: const Color(0xFFD9DEE5)), borderRadius: BorderRadius.circular(9)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  if (item.title.isNotEmpty && item.title != 'Tamamlanan İş') Text('${item.title} Arızası', style: const TextStyle(fontWeight: FontWeight.bold)),
+                  Text(item.description),
+                  if (item.location.isNotEmpty) Text('Konum: ${item.location}', style: const TextStyle(color: Colors.black54, fontSize: 12)),
+                  Text('Kayıt: ${DateFormat('dd.MM.yyyy HH:mm').format(item.createdAt)}  ·  Tamamlandı: ${DateFormat('dd.MM.yyyy HH:mm').format(item.completedAt ?? item.createdAt)}', style: const TextStyle(color: Colors.black54, fontSize: 11)),
+                ])),
+              ])),
+            ],
+          )),
+        ]));
+  }
+}
+
+class TrashPage extends StatefulWidget {
+  const TrashPage({super.key});
+  @override
+  State<TrashPage> createState() => _TrashPageState();
+}
+
+class _TrashPageState extends State<TrashPage> {
+  List<WorkItem> deleted = [];
+  @override
+  void initState() { super.initState(); load(); }
+  Future<void> load() async { final list = await AppDb.instance.all(deleted: true); if (mounted) setState(() => deleted = list); }
+  Future<void> restore(WorkItem item) async { await AppDb.instance.restore(item.id!); await load(); }
+  @override
+  Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: const Text('Çöp Kutusu')), body: deleted.isEmpty
+    ? const Center(child: Text('Çöp kutusu boş'))
+    : ListView(padding: const EdgeInsets.all(12), children: deleted.map((item) => Card(color: Colors.white, child: ListTile(
+      title: Text(item.title.isNotEmpty && item.title != 'Tamamlanan İş' ? item.title : item.description, maxLines: 2, overflow: TextOverflow.ellipsis),
+      subtitle: Text('${item.type.label} · ${DateFormat('dd.MM.yyyy').format(item.createdAt)}'),
+      trailing: IconButton(tooltip: 'Geri yükle', icon: const Icon(Icons.restore, color: Color(0xFF278365)), onPressed: () => restore(item)),
+      onTap: () => showDialog<void>(context: context, builder: (_) => AlertDialog(title: const Text('Kayıt detayı'), content: Text('${item.title}\n${item.description}\n${item.location}'), actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Kapat'))])),
+    ))).toList()));
 }
