@@ -441,16 +441,16 @@ class _HomePageState extends State<HomePage> {
         child: SizedBox(
           width: 900,
           child: Padding(
-            padding: EdgeInsets.all(compact ? 14 : 20),
+            padding: const EdgeInsets.all(20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 _ReportSection(title: 'AÇIK ARIZALAR', color: const Color(0xFFCF7777),
                   icon: Icons.warning_amber_rounded, compact: compact, records: reportItems.where((e) => e.type == RecordType.fault).toList()),
-                SizedBox(height: compact ? 7 : 12),
+                const SizedBox(height: 12),
                 _ReportSection(title: 'TAMAMLANAN İŞLER', color: const Color(0xFF278365),
                   icon: Icons.check_circle_outline, compact: compact, records: reportItems.where((e) => e.type == RecordType.completed).toList()),
-                SizedBox(height: compact ? 7 : 12),
+                const SizedBox(height: 12),
                 _ReportSection(title: 'BEKLEYEN İŞLER', color: const Color(0xFFB18432),
                   icon: Icons.pending_actions, compact: compact, records: reportItems.where((e) => e.type == RecordType.pending).toList()),
                 const SizedBox(height: 8),
@@ -461,7 +461,6 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
       ),
-      constraints: const BoxConstraints(minWidth: 900, maxWidth: 900),
       pixelRatio: 2,
     );
     final dir = await getTemporaryDirectory();
