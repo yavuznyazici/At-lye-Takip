@@ -234,7 +234,7 @@ class AppDb {
     final base = await getDatabasesPath();
     _db = await openDatabase(
       p.join(base, 'atolye_takip.db'),
-      version: 4,
+      version: 5,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE work_items (
@@ -243,6 +243,7 @@ class AppDb {
             title TEXT NOT NULL,
             description TEXT NOT NULL,
             location TEXT NOT NULL DEFAULT '',
+            crest_status TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL,
             completed_at TEXT,
             archived INTEGER NOT NULL DEFAULT 0,
@@ -262,6 +263,13 @@ class AppDb {
         }
         if (oldVersion < 4) {
           await db.execute("ALTER TABLE work_items ADD COLUMN crest_status TEXT NOT NULL DEFAULT ''");
+        }
+        if (oldVersion < 5) {
+          final columns = await db.rawQuery('PRAGMA table_info(work_items)');
+          final hasCrestStatus = columns.any((column) => column['name'] == 'crest_status');
+          if (!hasCrestStatus) {
+            await db.execute("ALTER TABLE work_items ADD COLUMN crest_status TEXT NOT NULL DEFAULT ''");
+          }
         }
       },
     );
@@ -679,6 +687,17 @@ class _EditPageState extends State<EditPage> {
   }
 
   Future<void> save() async {
+    FocusScope.of(context).unfocus();
+
+    if (widget.type == RecordType.fault &&
+        crestStatus != 'Crest Var' &&
+        crestStatus != 'Crest Yok') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Lütfen Crest Var veya Crest Yok seçin.')),
+      );
+      return;
+    }
+
     if (!formKey.currentState!.validate()) return;
     final item = WorkItem(
       id: widget.item?.id,
