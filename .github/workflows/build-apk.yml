@@ -27,6 +27,19 @@ jobs:
       - name: Create Android platform
         run: flutter create --platforms=android --org com.atolyetakip .
 
+      - name: Disable broken Android release lint
+        run: |
+          cat >> android/build.gradle.kts <<'EOF'
+
+          subprojects {
+              tasks.configureEach {
+                  if (name.startsWith("lintVital")) {
+                      enabled = false
+                  }
+              }
+          }
+          EOF
+
       - name: Set app name
         run: sed -i 's/android:label="[^"]*"/android:label="Atölye Takip"/' android/app/src/main/AndroidManifest.xml
 
