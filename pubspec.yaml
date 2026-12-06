@@ -1,22 +1,24 @@
 name: atolye_takip
-description: Atölye Takip - günlük arıza ve iş takip uygulaması
+description: Atolye Takip uygulamasi
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.5+5
 
 environment:
-  sdk: '>=3.3.0 <4.0.0'
+  sdk: '>=3.5.0 <4.0.0'
 
 dependencies:
   flutter:
     sdk: flutter
   cupertino_icons: ^1.0.8
-  sqflite: ^2.4.1
-  path: ^1.9.0
-  path_provider: ^2.1.5
-  intl: ^0.20.2
   image_picker: ^1.1.2
+  intl: ^0.20.2
+  path: ^1.9.1
+  path_provider: ^2.1.5
   screenshot: ^3.0.0
   share_plus: ^10.1.4
+  sqflite: ^2.4.2
+  flutter_local_notifications: ^19.4.2
+  timezone: ^0.10.1
 
 dev_dependencies:
   flutter_test:
