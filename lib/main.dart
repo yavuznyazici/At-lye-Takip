@@ -122,7 +122,7 @@ class AppDb {
     final base = await getDatabasesPath();
     _db = await openDatabase(
       p.join(base, 'atolye_takip.db'),
-      version: 2,
+      version: 3,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE work_items (
@@ -135,7 +135,8 @@ class AppDb {
             completed_at TEXT,
             archived INTEGER NOT NULL DEFAULT 0,
             deleted INTEGER NOT NULL DEFAULT 0,
-            photo_path TEXT NOT NULL DEFAULT ''
+            photo_path TEXT NOT NULL DEFAULT '',
+            sort_order INTEGER NOT NULL DEFAULT 0
           )
         ''');
       },
@@ -143,6 +144,9 @@ class AppDb {
         if (oldVersion < 2) {
           await db.execute('ALTER TABLE work_items ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0');
           await db.execute("ALTER TABLE work_items ADD COLUMN photo_path TEXT NOT NULL DEFAULT ''");
+        }
+        if (oldVersion < 3) {
+          await db.execute('ALTER TABLE work_items ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0');
         }
       },
     );
@@ -155,7 +159,7 @@ class AppDb {
       'work_items',
       where: 'archived = ? AND deleted = ?',
       whereArgs: [archived ? 1 : 0, deleted ? 1 : 0],
-      orderBy: 'created_at DESC, id DESC',
+      orderBy: 'type ASC, sort_order DESC, created_at DESC, id DESC',
     );
     return rows.map(WorkItem.fromMap).toList();
   }
@@ -163,11 +167,28 @@ class AppDb {
   Future<void> save(WorkItem item) async {
     final db = await database;
     if (item.id == null) {
-      await db.insert('work_items', item.toMap()..remove('id'));
+      final maxRows = await db.rawQuery(
+        'SELECT COALESCE(MAX(sort_order), 0) AS max_order FROM work_items WHERE type = ? AND archived = 0 AND deleted = 0',
+        [item.type.name],
+      );
+      final nextOrder = (maxRows.first['max_order'] as int? ?? 0) + 1;
+      final values = item.toMap()..remove('id')..['sort_order'] = nextOrder;
+      await db.insert('work_items', values);
     } else {
       await db.update('work_items', item.toMap()..remove('id'),
           where: 'id = ?', whereArgs: [item.id]);
     }
+  }
+
+  Future<void> reorder(RecordType type, List<WorkItem> orderedItems) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      // Büyük sıra numarası listenin üstünde görünür.
+      for (var i = 0; i < orderedItems.length; i++) {
+        await txn.update('work_items', {'sort_order': orderedItems.length - i},
+          where: 'id = ? AND type = ?', whereArgs: [orderedItems[i].id, type.name]);
+      }
+    });
   }
 
   Future<void> delete(int id) async {
@@ -187,9 +208,15 @@ class AppDb {
 
   Future<void> complete(WorkItem item) async {
     final db = await database;
+    final maxRows = await db.rawQuery(
+      'SELECT COALESCE(MAX(sort_order), 0) AS max_order FROM work_items WHERE type = ? AND archived = 0 AND deleted = 0',
+      [RecordType.completed.name],
+    );
+    final nextOrder = (maxRows.first['max_order'] as int? ?? 0) + 1;
     await db.update('work_items', {
       'type': RecordType.completed.name,
       'completed_at': DateTime.now().toIso8601String(),
+      'sort_order': nextOrder,
     }, where: 'id = ?', whereArgs: [item.id]);
   }
 
@@ -248,6 +275,10 @@ class _HomePageState extends State<HomePage> {
       return SafeArea(child: Wrap(children: [
         ListTile(leading: const Icon(Icons.edit_outlined), title: const Text('Düzenle'),
           onTap: () { Navigator.pop(sheetContext); edit(item); }),
+        ListTile(leading: const Icon(Icons.arrow_upward_rounded), title: const Text('Yukarı taşı'),
+          onTap: () async { Navigator.pop(sheetContext); await moveItem(item, -1); }),
+        ListTile(leading: const Icon(Icons.arrow_downward_rounded), title: const Text('Aşağı taşı'),
+          onTap: () async { Navigator.pop(sheetContext); await moveItem(item, 1); }),
         if (item.type == RecordType.fault || item.type == RecordType.pending)
           ListTile(leading: const Icon(Icons.check_circle_outline), title: const Text('Tamamlandı olarak işaretle'),
             onTap: () async { Navigator.pop(sheetContext); await AppDb.instance.complete(item); refresh(); }),
@@ -255,6 +286,17 @@ class _HomePageState extends State<HomePage> {
           onTap: () async { Navigator.pop(sheetContext); await AppDb.instance.delete(item.id!); refresh(); }),
       ]));
     });
+  }
+
+  Future<void> moveItem(WorkItem item, int direction) async {
+    final sectionItems = byType(item.type);
+    final currentIndex = sectionItems.indexWhere((e) => e.id == item.id);
+    final targetIndex = currentIndex + direction;
+    if (currentIndex < 0 || targetIndex < 0 || targetIndex >= sectionItems.length) return;
+    final moved = sectionItems.removeAt(currentIndex);
+    sectionItems.insert(targetIndex, moved);
+    await AppDb.instance.reorder(item.type, sectionItems);
+    await refresh();
   }
 
   Future<void> createJpgReport() async {
@@ -296,6 +338,7 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
       ),
+      constraints: const BoxConstraints(minWidth: 900, maxWidth: 900),
       pixelRatio: 2,
     );
     final dir = await getTemporaryDirectory();
@@ -408,9 +451,7 @@ class _HomeCard extends StatelessWidget {
             const Padding(padding: EdgeInsets.symmetric(vertical: 10),
               child: Text('Henüz kayıt yok', style: TextStyle(color: Colors.black45)))
           else
-            ...items.take(8).map((item) => _HomeItemRow(item: item, onLongPress: onLongPress)),
-          if (items.length > 8)
-            Text('+ ${items.length - 8} kayıt daha', style: const TextStyle(color: Colors.black45)),
+            ...items.map((item) => _HomeItemRow(item: item, onLongPress: onLongPress)),
           Align(alignment: Alignment.centerRight, child: TextButton(onPressed: onAdd, child: const Text('Kayıt ekle'))),
         ]),
       ),
@@ -621,7 +662,10 @@ class _ReportSection extends StatelessWidget {
         else
           ...records.map((r) => Padding(
             padding: EdgeInsets.symmetric(vertical: compact ? 3 : 5),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Padding(padding: const EdgeInsets.only(top: 5, right: 8),
+                child: Container(width: 5, height: 5, decoration: const BoxDecoration(color: Color(0xFF777777), shape: BoxShape.circle))),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               if (r.type == RecordType.fault)
                 Row(children: [
                   Expanded(flex: 5, child: Text(r.title, maxLines: 1, overflow: TextOverflow.ellipsis,
@@ -640,7 +684,7 @@ class _ReportSection extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(r.description, style: TextStyle(fontSize: bodySize - 1, color: const Color(0xFF30343A))),
               ],
-            ]),
+            ])),
           )),
       ]),
     );
