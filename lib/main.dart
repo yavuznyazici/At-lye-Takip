@@ -449,9 +449,10 @@ class _HomePageState extends State<HomePage> {
       return painter.height;
     }
 
-    const reportWidth = 900.0;
-    const innerTextWidth = 820.0;
-    const faultBodyStyle = TextStyle(fontSize: 16, height: 1.35);
+    // Dikey rapor: mantıksal genişlik 620, çıktı genişliği pixelRatio ile 1240 px olur.
+    const reportWidth = 620.0;
+    const innerTextWidth = 540.0;
+    const faultBodyStyle = TextStyle(fontSize: 14, height: 1.3);
     const regularBodyStyle = TextStyle(fontSize: 16, height: 1.35, fontWeight: FontWeight.w600);
     const titleStyle = TextStyle(fontSize: 16, height: 1.3, fontWeight: FontWeight.w800);
 
@@ -461,7 +462,9 @@ class _HomePageState extends State<HomePage> {
       for (final record in records) {
         height += 12; // kayıt üst-alt boşluğu
         if (isFault) {
-          height += 23; // ekipman başlığı ve sağdaki kısa bilgiler
+          // Başlık, konum, tarih ve Crest tek metin akışında sarılır; uzun içerik kesilmez.
+          final metadata = '${record.title}  ${record.location} · ${DateFormat('dd.MM.yyyy').format(record.createdAt)} · ${record.crestStatus}';
+          height += textHeight(metadata, const TextStyle(fontSize: 13, height: 1.3), innerTextWidth) + 4;
           height += textHeight(record.description, faultBodyStyle, innerTextWidth) + 3;
         } else {
           if (record.type == RecordType.completed &&
@@ -479,7 +482,8 @@ class _HomePageState extends State<HomePage> {
         sectionHeight(completed, isFault: false) +
         sectionHeight(pending, isFault: false) +
         22; // Bölümler arası dar boşluklar ve rapor tarihi
-    final targetHeight = calculatedHeight.ceilToDouble();
+    // TextPainter/widget ölçüm farklarına karşı küçük bir güvenlik payı bırak.
+    final targetHeight = (calculatedHeight * 1.12 + 80).ceilToDouble();
 
     final image = await screenshotController.captureFromWidget(
       Material(
@@ -905,59 +909,28 @@ class _ReportSection extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           if (r.type == RecordType.fault) ...[
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                Expanded(
-                                  flex: 4,
-                                  child: Text(
-                                    r.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                            Text.rich(
+                              TextSpan(
+                                children: [
+                                  TextSpan(
+                                    text: r.title,
+                                    style: TextStyle(fontSize: 13, height: 1.3, fontWeight: FontWeight.w800, color: const Color(0xFF202124)),
+                                  ),
+                                  TextSpan(
+                                    text: '  ${r.location} · ${DateFormat('dd.MM.yyyy').format(r.createdAt)} · ',
+                                    style: const TextStyle(fontSize: 11, height: 1.3, color: Color(0xFF858585)),
+                                  ),
+                                  TextSpan(
+                                    text: r.crestStatus,
                                     style: TextStyle(
-                                      fontSize: bodySize + 1,
+                                      fontSize: 11, height: 1.3,
+                                      color: r.crestStatus == 'Crest Var' ? const Color(0xFF278365) : const Color(0xFFC94C4C),
                                       fontWeight: FontWeight.w800,
-                                      color: const Color(0xFF202124),
                                     ),
                                   ),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  flex: 6,
-                                  child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.end,
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          r.location,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          textAlign: TextAlign.right,
-                                          style: const TextStyle(fontSize: 10.5, color: Color(0xFF858585)),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        '· ${DateFormat('dd.MM.yyyy').format(r.createdAt)}',
-                                        maxLines: 1,
-                                        style: const TextStyle(fontSize: 10.5, color: Color(0xFF858585)),
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        '· ${r.crestStatus}',
-                                        maxLines: 1,
-                                        style: TextStyle(
-                                          fontSize: 10.5,
-                                          color: r.crestStatus == 'Crest Var'
-                                              ? const Color(0xFF278365)
-                                              : const Color(0xFFC94C4C),
-                                          fontWeight: FontWeight.w800,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
+                                ],
+                              ),
+                              softWrap: true,
                             ),
                           ]
                           else ...[
